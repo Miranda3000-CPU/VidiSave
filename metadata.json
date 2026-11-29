@@ -1,0 +1,6 @@
+{
+  "name": "VidiSave",
+  "description": "Baixador de vídeos do Facebook e Instagram em HD com salvamento direto na galeria, progresso em tempo real, notificações em segundo plano, histórico organizado, compartilhamento rápido, player offline e exportação local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
