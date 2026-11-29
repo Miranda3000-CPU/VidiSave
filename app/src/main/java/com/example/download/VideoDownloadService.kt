@@ -31,6 +31,7 @@ class VideoDownloadService : Service() {
 
     private val httpClient by lazy {
         OkHttpClient.Builder()
+            .cookieJar(InMemoryCookieJar())
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(25, TimeUnit.SECONDS)
@@ -38,7 +39,7 @@ class VideoDownloadService : Service() {
             .build()
     }
 
-    private val extractor by lazy { SocialVideoExtractor(httpClient) }
+    private val extractor by lazy { SocialVideoExtractor(applicationContext, httpClient) }
     private val repository by lazy {
         MediaRepository(AppDatabase.getInstance(applicationContext).downloadedMediaDao())
     }
@@ -160,12 +161,16 @@ class VideoDownloadService : Service() {
                 val partialFile = File(targetFile.parentFile, "$fileName.part")
                 tempFile = partialFile
 
+                val referer = when (extraction.platform) {
+                    com.example.data.SocialPlatform.FACEBOOK -> "https://www.facebook.com/"
+                    com.example.data.SocialPlatform.INSTAGRAM -> "https://www.instagram.com/"
+                    com.example.data.SocialPlatform.DIRECT -> item.sourceUrl
+                }
                 val request = Request.Builder()
                     .url(streamUrl)
-                    .header(
-                        "User-Agent",
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                    )
+                    .header("User-Agent", SocialVideoExtractor.DESKTOP_UA)
+                    .header("Referer", referer)
+                    .header("Accept", "*/*")
                     .build()
 
                 httpClient.newCall(request).execute().use { response ->

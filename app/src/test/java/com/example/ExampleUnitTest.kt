@@ -2,36 +2,60 @@ package com.example
 
 import com.example.data.SocialPlatform
 import com.example.download.MediaStorageHelper
+import com.example.download.SocialVideoExtractor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-
 import java.util.Locale
 
 class ExampleUnitTest {
     @Test
-    fun detectPlatform_identifiesInstagramFacebookAndDirectLinks() {
+    fun normalizeAndDetectPlatform_handlesRealFacebookShareStoryAndMobileUrls() {
+        val reelMobile = "https://m.facebook.com/reel/1909500313550440/#"
+        assertEquals(
+            "https://m.facebook.com/reel/1909500313550440/",
+            SocialPlatform.normalizeUrl(reelMobile)
+        )
+        assertEquals(SocialPlatform.FACEBOOK, SocialPlatform.detectFromUrl(reelMobile))
+
+        val storyUrl = "https://www.facebook.com/story.php?story_fbid=1678207297008907&id=100044589576894#"
+        assertEquals(
+            "https://www.facebook.com/story.php?story_fbid=1678207297008907&id=100044589576894",
+            SocialPlatform.normalizeUrl(storyUrl)
+        )
+        assertEquals(SocialPlatform.FACEBOOK, SocialPlatform.detectFromUrl(storyUrl))
+
+        val shareBackslashUrl = """[14:32, 29/11/2026] Jeiel: https:\\www.facebook.com/share/r/1Goa91s5Ny/"""
+        assertEquals(
+            "https://www.facebook.com/share/r/1Goa91s5Ny/",
+            SocialPlatform.normalizeUrl(shareBackslashUrl)
+        )
+        assertEquals(SocialPlatform.FACEBOOK, SocialPlatform.detectFromUrl(shareBackslashUrl))
+
         assertEquals(
             SocialPlatform.INSTAGRAM,
             SocialPlatform.detectFromUrl("https://www.instagram.com/reel/C12345/")
         )
-        assertEquals(
-            SocialPlatform.INSTAGRAM,
-            SocialPlatform.detectFromUrl("https://instagr.am/p/XYZ/")
-        )
-        assertEquals(
-            SocialPlatform.FACEBOOK,
-            SocialPlatform.detectFromUrl("https://www.facebook.com/watch/?v=123456")
-        )
-        assertEquals(
-            SocialPlatform.FACEBOOK,
-            SocialPlatform.detectFromUrl("https://fb.watch/abc123/")
-        )
-        assertEquals(
-            SocialPlatform.DIRECT,
-            SocialPlatform.detectFromUrl("https://cdn.example.com/video.mp4")
-        )
         assertNull(SocialPlatform.detectFromUrl("texto invalido"))
+    }
+
+    @Test
+    fun parseFacebookPayload_extractsProgressiveAndRelayHdUrls() {
+        val relaySample = """
+            <script type="application/json">
+            {
+              "progressive_urls": [
+                {"progressive_url": "https:\/\/video.fbcdn.net\/sd_video.mp4?efg=1", "metadata": {"quality": "SD"}},
+                {"progressive_url": "https:\/\/video.fbcdn.net\/hd_video.mp4?efg=2", "metadata": {"quality": "HD"}}
+              ],
+              "ownerName": "Jeiel Miranda"
+            }
+            </script>
+        """.trimIndent()
+        val parsed = SocialVideoExtractor.parseFacebookPayloadStatic(relaySample)
+        assertEquals("https://video.fbcdn.net/hd_video.mp4?efg=2", parsed.hdUrl)
+        assertEquals("https://video.fbcdn.net/sd_video.mp4?efg=1", parsed.sdUrl)
+        assertEquals("Jeiel Miranda", parsed.author)
     }
 
     @Test

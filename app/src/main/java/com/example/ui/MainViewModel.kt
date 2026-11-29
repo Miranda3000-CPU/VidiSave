@@ -233,9 +233,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun extractFirstUrl(text: String): String {
-        val trimmed = text.trim()
-        val match = Regex("""https?://\S+""").find(trimmed)
-        return match?.value ?: trimmed
+        return SocialPlatform.normalizeUrl(text)
     }
 
     private fun groupByDateSections(items: List<DownloadedMediaEntity>): List<HistorySection> {

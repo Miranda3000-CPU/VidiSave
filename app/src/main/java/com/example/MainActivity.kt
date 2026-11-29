@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.data.SocialPlatform
 import com.example.download.NotificationHelper
 import com.example.ui.VidiSaveApp
 import com.example.ui.theme.VidiSaveTheme
@@ -56,8 +57,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!sharedText.isNullOrBlank()) {
-                val urlMatch = Regex("""https?://\S+""").find(sharedText)?.value ?: sharedText.trim()
-                incomingSharedUrl = urlMatch
+                incomingSharedUrl = SocialPlatform.normalizeUrl(sharedText)
             }
         }
         val mediaIdExtra = intent.getLongExtra(NotificationHelper.EXTRA_OPEN_MEDIA_ID, -1L)

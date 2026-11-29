@@ -24,7 +24,8 @@ app/src/main/java/com/example/
 │   ├── UserPreferences.kt           # DataStore (autoSaveToGallery, preferredQuality)
 │   └── MediaRepository.kt           # Abstração de dados + limpeza de arquivos locais
 ├── download/
-│   ├── SocialVideoExtractor.kt      # Extrator OkHttp para Facebook, Instagram e links diretos
+│   ├── SocialVideoExtractor.kt      # Extrator OkHttp (Relay, progressive_urls, plugins/video.php)
+│   ├── WebViewVideoFallback.kt      # Fallback WebView para links JS/share do Facebook e Instagram
 │   ├── MediaStorageHelper.kt        # MediaStore Galeria, Exportação SAF, FileProvider e MediaMetadataRetriever
 │   ├── NotificationHelper.kt        # Canais de progresso e conclusão de download
 │   └── VideoDownloadService.kt      # ForegroundService (dataSync) com progresso em tempo real
