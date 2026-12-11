@@ -43,7 +43,7 @@ app/src/main/java/com/example/
 - **Gradle sem Wrapper**: Este repositório não versiona `gradlew` / `gradle-wrapper.jar` na raiz.
   - Localmente / no container: utilize `gradle :app:assembleDebug` ou `gradle :app:testDebugUnitTest --tests "com.example.ExampleUnitTest"` (nunca `./gradlew`).
   - No GitHub Actions (`.github/workflows/android-build.yml`): utiliza `gradle/actions/setup-gradle@v4` com `gradle-version: '9.3.1'` e JDK 21, executando `ExampleUnitTest` para evitar falhas de download do Robolectric em runtime.
-- **Keystore de Debug**: `debug.keystore` é ignorado no `.gitignore` e reconstruído a partir de `debug.keystore.base64` antes do build (`tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore`). Nunca remova ou modifique `debug.keystore.base64` nem os `signingConfigs` de `app/build.gradle.kts`.
+- **Keystore de Debug**: `debug.keystore` é ignorado no `.gitignore` e reconstruído a partir do secret GitHub Actions `VIDISAVE_DEBUG_KEYSTORE_BASE64`. A chave deve ser criada uma única vez e reutilizada em todos os builds; nunca gere uma nova chave por execução, pois isso impede a atualização do APK sobre a instalação existente. O alias é `androiddebugkey`, com senha de armazenamento e chave `android`. Preserve os `signingConfigs` de `app/build.gradle.kts`.
 - **Variáveis de Ambiente**: Caso `.env` não exista no ambiente de CI, copie `.env.example` para `.env` antes de executar tarefas Gradle (exigido pelo Secrets Gradle Plugin).
 - **KSP & Room**: Room usa KSP (`ksp(libs.androidx.room.compiler)`). Não substitua por KAPT.
 

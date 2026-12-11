@@ -228,6 +228,16 @@ class SocialVideoExtractor(
                 }
             }
 
+            // Instagram sometimes serializes CDN URLs outside video_versions/video_url fields.
+            // Scan escaped JSON and HTML payloads for complete MP4 URLs as a final parser fallback.
+            val cdnPattern = Regex(
+                """https?:\\?/\\?/[^"'\s<>]*?(?:cdninstagram\.com|fbcdn\.net)[^"'\s<>]*?\.mp4[^"'\s<>]*""",
+                RegexOption.IGNORE_CASE
+            )
+            cdnPattern.findAll(payload).forEach { match ->
+                unescapeJsonUrl(match.value)?.let { candidates.add(720 to it) }
+            }
+
             extractMetaContent(payload, "og:video:secure_url")?.let { raw ->
                 unescapeJsonUrl(raw)?.let { candidates.add(720 to it) }
             }
@@ -347,54 +357,83 @@ class SocialVideoExtractor(
         var author = extractInstagramAuthorFromUrl(normalizedUrl)
 
         val resolvedUrl = if (normalizedUrl.contains("/share/")) {
-            resolveRedirectViaGet(normalizedUrl, DESKTOP_UA).finalUrl
+            resolveRedirectViaGet(normalizedUrl, MOBILE_UA).finalUrl
         } else {
             normalizedUrl
         }
 
         val shortcode = extractInstagramShortcode(resolvedUrl)
         if (shortcode != null) {
-            val embedUrl = "https://www.instagram.com/p/$shortcode/embed/captioned/"
-            val embedHtml = fetchHtml(embedUrl, DESKTOP_UA)
-            if (!embedHtml.isNullOrBlank()) {
-                val parsed = parseInstagramPayloadStatic(embedHtml)
+            val requestedPath = extractInstagramMediaPath(resolvedUrl)
+            // Instagram can expose the same public media through /reel/ and /p/ routes.
+            // Try the original route first, then the canonical alternatives.
+            val routePaths = listOf(requestedPath, "reel", "p").distinct()
+            val pageUrls = routePaths.map { path ->
+                "https://www.instagram.com/$path/$shortcode/"
+            }.distinct()
+
+            fun absorb(payload: String?) {
+                if (payload.isNullOrBlank()) return
+                val parsed = parseInstagramPayloadStatic(payload)
                 hdUrl = parsed.hdUrl ?: hdUrl
                 sdUrl = parsed.sdUrl ?: sdUrl
                 if (parsed.title.isNotBlank()) title = parsed.title
                 if (parsed.author.isNotBlank()) author = parsed.author
             }
-        }
 
-        if (hdUrl.isNullOrBlank() && shortcode != null) {
-            val apiUrl = "https://www.instagram.com/p/$shortcode/?__a=1&__d=dis"
-            val jsonBody = fetchHtml(
-                apiUrl,
-                MOBILE_UA,
-                extraHeaders = mapOf(
-                    "Accept" to "application/json",
-                    "X-IG-App-ID" to "936619743392459"
+            // 1. Embed endpoints often expose media JSON even when the normal page is sparse.
+            for (pageUrl in pageUrls) {
+                if (!hdUrl.isNullOrBlank()) break
+                val path = pageUrl.substringAfter("instagram.com/").substringBefore('/')
+                val embedUrls = listOf(
+                    "https://www.instagram.com/$path/$shortcode/embed/captioned/",
+                    "https://www.instagram.com/$path/$shortcode/embed/"
                 )
-            )
-            if (!jsonBody.isNullOrBlank()) {
-                val parsed = parseInstagramPayloadStatic(jsonBody)
-                hdUrl = parsed.hdUrl ?: hdUrl
-                sdUrl = parsed.sdUrl ?: sdUrl
-                if (parsed.title.isNotBlank()) title = parsed.title
-                if (parsed.author.isNotBlank()) author = parsed.author
+                for (embedUrl in embedUrls) {
+                    absorb(fetchHtml(
+                        embedUrl,
+                        DESKTOP_UA,
+                        extraHeaders = mapOf("Referer" to "https://www.instagram.com/")
+                    ))
+                    if (!hdUrl.isNullOrBlank()) break
+                }
+            }
+
+            // 2. Try the legacy JSON response on both Reel and post routes.
+            if (hdUrl.isNullOrBlank()) {
+                for (pageUrl in pageUrls) {
+                    val apiUrls = listOf(
+                        "${pageUrl}?__a=1&__d=dis",
+                        "${pageUrl}?__a=1"
+                    )
+                    for (apiUrl in apiUrls) {
+                        absorb(fetchHtml(
+                            apiUrl,
+                            MOBILE_UA,
+                            extraHeaders = mapOf(
+                                "Accept" to "application/json",
+                                "X-IG-App-ID" to "936619743392459",
+                                "Referer" to pageUrl
+                            )
+                        ))
+                        if (!hdUrl.isNullOrBlank()) break
+                    }
+                    if (!hdUrl.isNullOrBlank()) break
+                }
+            }
+
+            // 3. Fetch the canonical page and alternate public route as HTML.
+            if (hdUrl.isNullOrBlank()) {
+                for (pageUrl in pageUrls) {
+                    absorb(fetchHtml(pageUrl, MOBILE_UA))
+                    if (!hdUrl.isNullOrBlank()) break
+                    absorb(fetchHtml(pageUrl, DESKTOP_UA))
+                    if (!hdUrl.isNullOrBlank()) break
+                }
             }
         }
 
-        if (hdUrl.isNullOrBlank()) {
-            val mainHtml = fetchHtml(resolvedUrl, DESKTOP_UA)
-            if (!mainHtml.isNullOrBlank()) {
-                val parsed = parseInstagramPayloadStatic(mainHtml)
-                hdUrl = parsed.hdUrl ?: hdUrl
-                sdUrl = parsed.sdUrl ?: sdUrl
-                if (parsed.title.isNotBlank()) title = parsed.title
-                if (parsed.author.isNotBlank()) author = parsed.author
-            }
-        }
-
+        // 4. JS-rendered fallback: captures the actual video element/CDN URL from a public page.
         if (hdUrl.isNullOrBlank() && sdUrl.isNullOrBlank() && context != null) {
             val webResult = WebViewVideoFallback.extract(context, resolvedUrl, SocialPlatform.INSTAGRAM)
             if (webResult != null) {
@@ -407,7 +446,7 @@ class SocialVideoExtractor(
 
         if (hdUrl.isNullOrBlank() && sdUrl.isNullOrBlank()) {
             throw ExtractionException(
-                "Não foi possível obter o vídeo público deste link do Instagram. Verifique se a publicação é pública."
+                "O Instagram não disponibilizou o arquivo de vídeo. Confirme se o Reel é público e tente novamente mais tarde."
             )
         }
 
@@ -623,6 +662,11 @@ class SocialVideoExtractor(
 
     private fun normalizeInstagramUrl(url: String): String {
         return url.substringBefore('?').trimEnd('/') + "/"
+    }
+
+    private fun extractInstagramMediaPath(url: String): String {
+        val matcher = Pattern.compile("""/(p|reel|reels|tv)/[A-Za-z0-9_-]+""", Pattern.CASE_INSENSITIVE).matcher(url)
+        return if (matcher.find()) matcher.group(1).lowercase() else "p"
     }
 
     private fun extractInstagramShortcode(url: String): String? {

@@ -39,6 +39,31 @@ class ExampleUnitTest {
         assertNull(SocialPlatform.detectFromUrl("texto invalido"))
     }
 
+
+    @Test
+    fun normalizeAndDetectPlatform_handlesInstagramReelShareVariants() {
+        val copiedLink = "https://www.instagram.com/reel/Dg0wv81Shq0/?l=1"
+        val directMessageLink = "https://www.instagram.com/reel/Dg0wv81Shq0/?dmpr=MXN1YWlnZjJpbnAwYQ=="
+
+        assertEquals(copiedLink, SocialPlatform.normalizeUrl(copiedLink))
+        assertEquals(directMessageLink, SocialPlatform.normalizeUrl(directMessageLink))
+        assertEquals(SocialPlatform.INSTAGRAM, SocialPlatform.detectFromUrl(copiedLink))
+        assertEquals(SocialPlatform.INSTAGRAM, SocialPlatform.detectFromUrl(directMessageLink))
+    }
+
+    @Test
+    fun parseInstagramPayload_extractsEscapedCdnMp4Url() {
+        val html = """
+            <script type="application/json">
+            {"video_versions":[{"width":720,"url":"https:\/\/scontent.cdninstagram.com\/v\/t50\/clip.mp4?token=abc\u0026expires=999"}],"username":"criador"}
+            </script>
+        """.trimIndent()
+
+        val parsed = SocialVideoExtractor.parseInstagramPayloadStatic(html)
+        assertEquals("https://scontent.cdninstagram.com/v/t50/clip.mp4?token=abc&expires=999", parsed.hdUrl)
+        assertEquals("@criador", parsed.author)
+    }
+
     @Test
     fun parseFacebookPayload_extractsProgressiveAndRelayHdUrls() {
         val relaySample = """
