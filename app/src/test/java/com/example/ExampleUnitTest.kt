@@ -39,6 +39,18 @@ class ExampleUnitTest {
         assertNull(SocialPlatform.detectFromUrl("texto invalido"))
     }
 
+
+    @Test
+    fun normalizeAndDetectPlatform_handlesInstagramReelShareVariants() {
+        val copiedLink = "https://www.instagram.com/reel/Dg0wv81Shq0/?l=1"
+        val directMessageLink = "https://www.instagram.com/reel/Dg0wv81Shq0/?dmpr=MXN1YWlnZjJpbnAwYQ=="
+
+        assertEquals(copiedLink, SocialPlatform.normalizeUrl(copiedLink))
+        assertEquals(directMessageLink, SocialPlatform.normalizeUrl(directMessageLink))
+        assertEquals(SocialPlatform.INSTAGRAM, SocialPlatform.detectFromUrl(copiedLink))
+        assertEquals(SocialPlatform.INSTAGRAM, SocialPlatform.detectFromUrl(directMessageLink))
+    }
+
     @Test
     fun parseFacebookPayload_extractsProgressiveAndRelayHdUrls() {
         val relaySample = """
