@@ -10,7 +10,9 @@ import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigInteger
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
@@ -86,6 +88,7 @@ class SocialVideoExtractor(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        const val GOOGLEBOT_UA = "Googlebot/2.1 (+http://www.google.com/bot.html)"
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .cookieJar(InMemoryCookieJar())
@@ -206,9 +209,44 @@ class SocialVideoExtractor(
             )
         }
 
-        fun parseInstagramPayloadStatic(payload: String): ParsedStreams {
-            val candidates = mutableListOf<Pair<Int, String>>()
+        fun instagramShortcodeToMediaId(shortcode: String): String? {
+            val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+            if (shortcode.isBlank() || shortcode.length > 20) return null
 
+            var id = BigInteger.ZERO
+            for (character in shortcode) {
+                val digit = alphabet.indexOf(character)
+                if (digit < 0) return null
+                id = id.multiply(BigInteger.valueOf(64L)).add(BigInteger.valueOf(digit.toLong()))
+            }
+            return id.toString()
+        }
+
+        fun parseInstagramPayloadStatic(
+            payload: String,
+            shortcode: String? = null
+        ): ParsedStreams {
+            val candidates = mutableListOf<Pair<Int, String>>()
+            val expectedMediaId = shortcode?.let(::instagramShortcodeToMediaId)
+
+            // Modern Instagram pages embed media metadata in data-sjs / Polaris JSON.
+            val dataSjsPattern = Regex(
+                """<script\b(?=[^>]*\bdata-sjs\b)[^>]*>(.*?)</script>""",
+                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+            )
+            dataSjsPattern.findAll(payload).forEach { match ->
+                val root = runCatching { JSONObject(match.groupValues[1].trim()) }.getOrNull()
+                if (root != null) {
+                    collectInstagramVideoCandidates(root, candidates, expectedMediaId)
+                }
+            }
+
+            // Some endpoints return the same Polaris structure as a bare JSON document.
+            runCatching { JSONObject(payload.trim()) }.getOrNull()?.let { root ->
+                collectInstagramVideoCandidates(root, candidates, expectedMediaId)
+            }
+
+            // Older responses still expose video_versions as flat JSON fields.
             val versionRegex = Regex(
                 """"width"\s*:\s*(\d+)[^}]*?"url"\s*:\s*"([^"]+\.mp4[^"]*)"|"url"\s*:\s*"([^"]+\.mp4[^"]*)"[^}]*?"width"\s*:\s*(\d+)"""
             )
@@ -228,10 +266,9 @@ class SocialVideoExtractor(
                 }
             }
 
-            // Instagram sometimes serializes CDN URLs outside video_versions/video_url fields.
-            // Scan escaped JSON and HTML payloads for complete MP4 URLs as a final parser fallback.
+            // Final fallback for escaped CDN URLs embedded outside structured video fields.
             val cdnPattern = Regex(
-                """https?:\\?/\\?/[^"'\s<>]*?(?:cdninstagram\.com|fbcdn\.net)[^"'\s<>]*?\.mp4[^"'\s<>]*""",
+                """https?:\\?/\\?/[^"'\\s<>]*?(?:cdninstagram\.com|fbcdn\.net)[^"'\\s<>]*?\.mp4[^"'\\s<>]*""",
                 RegexOption.IGNORE_CASE
             )
             cdnPattern.findAll(payload).forEach { match ->
@@ -262,6 +299,59 @@ class SocialVideoExtractor(
                 .trim()
 
             return ParsedStreams(hdUrl = hdUrl, sdUrl = sdUrl, title = cleanTitle, author = author)
+        }
+
+        private fun collectInstagramVideoCandidates(
+            value: Any?,
+            candidates: MutableList<Pair<Int, String>>,
+            expectedMediaId: String?,
+            depth: Int = 0
+        ) {
+            if (depth > 32) return
+
+            when (value) {
+                is JSONObject -> {
+                    val publicMedia = value.optJSONObject("if_not_gated_logged_out")
+                    if (publicMedia != null) {
+                        collectInstagramVideoCandidates(publicMedia, candidates, expectedMediaId, depth + 1)
+                    }
+
+                    val mediaId = value.optString("pk").ifBlank { value.optString("id") }
+                    val matchesTarget = expectedMediaId == null || mediaId == expectedMediaId
+                    if (matchesTarget) {
+                        val versions = value.optJSONArray("video_versions")
+                        if (versions != null) {
+                            for (index in 0 until versions.length()) {
+                                val rendition = versions.optJSONObject(index) ?: continue
+                                val rawUrl = rendition.optString("url")
+                                val url = unescapeJsonUrl(rawUrl) ?: continue
+                                val width = rendition.optInt("width").takeIf { it > 0 } ?: 720
+                                candidates.add(width to url)
+                            }
+                        }
+
+                        val directUrl = unescapeJsonUrl(value.optString("video_url"))
+                        if (!directUrl.isNullOrBlank()) {
+                            candidates.add(1080 to directUrl)
+                        }
+                    }
+
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        if (key == "if_not_gated_logged_out" || key == "video_versions" || key == "video_url") {
+                            continue
+                        }
+                        collectInstagramVideoCandidates(value.opt(key), candidates, expectedMediaId, depth + 1)
+                    }
+                }
+
+                is JSONArray -> {
+                    for (index in 0 until value.length()) {
+                        collectInstagramVideoCandidates(value.opt(index), candidates, expectedMediaId, depth + 1)
+                    }
+                }
+            }
         }
 
         private fun findFirstUrlFromPatterns(input: String, patterns: List<String>): String? {
@@ -374,14 +464,26 @@ class SocialVideoExtractor(
 
             fun absorb(payload: String?) {
                 if (payload.isNullOrBlank()) return
-                val parsed = parseInstagramPayloadStatic(payload)
+                val parsed = parseInstagramPayloadStatic(payload, shortcode)
                 hdUrl = parsed.hdUrl ?: hdUrl
                 sdUrl = parsed.sdUrl ?: sdUrl
                 if (parsed.title.isNotBlank()) title = parsed.title
                 if (parsed.author.isNotBlank()) author = parsed.author
             }
 
-            // 1. Embed endpoints often expose media JSON even when the normal page is sparse.
+            // 1. Read the current public page payload (Polaris data-sjs).
+            // Googlebot-style navigation can receive the public HTML where generic clients
+            // are redirected to the login interstitial.
+            for (pageUrl in pageUrls) {
+                if (!hdUrl.isNullOrBlank()) break
+                absorb(fetchHtml(
+                    pageUrl,
+                    GOOGLEBOT_UA,
+                    extraHeaders = desktopNavHeaders() + mapOf("Referer" to "https://www.instagram.com/")
+                ))
+            }
+
+            // 2. Embed endpoints remain as a compatibility fallback.
             for (pageUrl in pageUrls) {
                 if (!hdUrl.isNullOrBlank()) break
                 val path = pageUrl.substringAfter("instagram.com/").substringBefore('/')
@@ -399,7 +501,7 @@ class SocialVideoExtractor(
                 }
             }
 
-            // 2. Try the legacy JSON response on both Reel and post routes.
+            // 3. Try the legacy JSON response on both Reel and post routes.
             if (hdUrl.isNullOrBlank()) {
                 for (pageUrl in pageUrls) {
                     val apiUrls = listOf(
@@ -422,7 +524,7 @@ class SocialVideoExtractor(
                 }
             }
 
-            // 3. Fetch the canonical page and alternate public route as HTML.
+            // 4. Fetch the canonical page and alternate public route as HTML.
             if (hdUrl.isNullOrBlank()) {
                 for (pageUrl in pageUrls) {
                     absorb(fetchHtml(pageUrl, MOBILE_UA))
@@ -433,7 +535,7 @@ class SocialVideoExtractor(
             }
         }
 
-        // 4. JS-rendered fallback: captures the actual video element/CDN URL from a public page.
+        // 5. JS-rendered fallback: captures the actual video element/CDN URL from a public page.
         if (hdUrl.isNullOrBlank() && sdUrl.isNullOrBlank() && context != null) {
             val webResult = WebViewVideoFallback.extract(context, resolvedUrl, SocialPlatform.INSTAGRAM)
             if (webResult != null) {
