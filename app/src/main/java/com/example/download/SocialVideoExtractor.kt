@@ -268,7 +268,7 @@ class SocialVideoExtractor(
 
             // Final fallback for escaped CDN URLs embedded outside structured video fields.
             val cdnPattern = Regex(
-                """https?:\\?/\\?/[^"'\\s<>]*?(?:cdninstagram\.com|fbcdn\.net)[^"'\\s<>]*?\.mp4[^"'\\s<>]*""",
+                """https?:\\?/\\?/[^"'\s<>]*?(?:cdninstagram\.com|fbcdn\.net)[^"'\s<>]*?\.mp4[^"'\s<>]*""",
                 RegexOption.IGNORE_CASE
             )
             cdnPattern.findAll(payload).forEach { match ->
