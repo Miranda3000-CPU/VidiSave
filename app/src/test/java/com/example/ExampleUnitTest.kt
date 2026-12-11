@@ -51,6 +51,59 @@ class ExampleUnitTest {
         assertEquals(SocialPlatform.INSTAGRAM, SocialPlatform.detectFromUrl(directMessageLink))
     }
 
+
+    @Test
+    fun instagramShortcodeToMediaId_decodesTheProvidedReel() {
+        assertEquals(
+            "4050076366279416500",
+            SocialVideoExtractor.instagramShortcodeToMediaId("Dg0wv81Shq0")
+        )
+    }
+
+    @Test
+    fun parseInstagramPayload_extractsModernPolarisDataSjs() {
+        val html = """
+            <script type="application/json" data-sjs>
+            {
+              "require": [
+                {
+                  "xig_polaris_media": {
+                    "if_not_gated_logged_out": {
+                      "pk": "4050076366279416500",
+                      "user": {"username": "criador"},
+                      "caption": {"text": "Reel de teste"},
+                      "video_versions": [
+                        {
+                          "width": 720,
+                          "height": 1280,
+                          "url": "https:\\/\\/scontent.cdninstagram.com\\/v\\/t50\\/clip-hd.mp4?token=hd\\u0026expires=999"
+                        },
+                        {
+                          "width": 360,
+                          "height": 640,
+                          "url": "https:\\/\\/scontent.cdninstagram.com\\/v\\/t50\\/clip-sd.mp4?token=sd\\u0026expires=999"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+            </script>
+        """.trimIndent()
+
+        val parsed = SocialVideoExtractor.parseInstagramPayloadStatic(html, "Dg0wv81Shq0")
+        assertEquals(
+            "https://scontent.cdninstagram.com/v/t50/clip-hd.mp4?token=hd&expires=999",
+            parsed.hdUrl
+        )
+        assertEquals(
+            "https://scontent.cdninstagram.com/v/t50/clip-sd.mp4?token=sd&expires=999",
+            parsed.sdUrl
+        )
+        assertEquals("@criador", parsed.author)
+    }
+
     @Test
     fun parseInstagramPayload_extractsEscapedCdnMp4Url() {
         val html = """
