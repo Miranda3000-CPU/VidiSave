@@ -55,7 +55,7 @@ class ExampleUnitTest {
     fun parseInstagramPayload_extractsEscapedCdnMp4Url() {
         val html = """
             <script type="application/json">
-            {"video_versions":[{"width":720,"url":"https:\/\/scontent.cdninstagram.com\/v\/t50\/clip.mp4?token=abc\\u0026expires=999"}],"username":"criador"}
+            {"video_versions":[{"width":720,"url":"https:\/\/scontent.cdninstagram.com\/v\/t50\/clip.mp4?token=abc\u0026expires=999"}],"username":"criador"}
             </script>
         """.trimIndent()
 
