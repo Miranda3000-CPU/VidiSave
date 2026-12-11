@@ -44,21 +44,13 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Restore persistent debug signing key and environment
-        env:
-          VIDISAVE_DEBUG_KEYSTORE_BASE64: ${{ secrets.VIDISAVE_DEBUG_KEYSTORE_BASE64 }}
+      - name: Prepare environment
         run: |
-          if [ -z "$VIDISAVE_DEBUG_KEYSTORE_BASE64" ]; then
-            echo "::error::Configure the persistent VIDISAVE_DEBUG_KEYSTORE_BASE64 repository secret; refusing to generate a different debug key."
-            exit 1
-          fi
-          printf '%s' "$VIDISAVE_DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
-          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
 
-      - name: Build signed Debug APK
+      - name: Build local Debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Verify APK output exists
