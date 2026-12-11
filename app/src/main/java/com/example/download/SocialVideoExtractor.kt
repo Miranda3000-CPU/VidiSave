@@ -231,7 +231,7 @@ class SocialVideoExtractor(
             // Instagram sometimes serializes CDN URLs outside video_versions/video_url fields.
             // Scan escaped JSON and HTML payloads for complete MP4 URLs as a final parser fallback.
             val cdnPattern = Regex(
-                """https?:\\?/\\?/[^"'\\s<>]*?(?:cdninstagram\\.com|fbcdn\\.net)[^"'\\s<>]*?\\.mp4[^"'\\s<>]*""",
+                """https?:\\?/\\?/[^"'\s<>]*?(?:cdninstagram\.com|fbcdn\.net)[^"'\s<>]*?\.mp4[^"'\s<>]*""",
                 RegexOption.IGNORE_CASE
             )
             cdnPattern.findAll(payload).forEach { match ->
