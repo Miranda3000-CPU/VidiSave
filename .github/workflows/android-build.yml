@@ -46,11 +46,11 @@ jobs:
 
       - name: Prepare signing keystore & environment file
         run: |
-          if [ ! -f debug.keystore.base64 ]; then
-            echo "::error::A chave estável debug.keystore.base64 não está versionada. O build foi interrompido para evitar APKs assinados com chaves diferentes."
+          if [ -z "${{ secrets.VIDISAVE_DEBUG_KEYSTORE_BASE64 }}" ]; then
+            echo "::error::Configure o secret VIDISAVE_DEBUG_KEYSTORE_BASE64 no GitHub Actions para assinar APKs atualizáveis."
             exit 1
           fi
-          tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          printf '%s' "${{ secrets.VIDISAVE_DEBUG_KEYSTORE_BASE64 }}" | base64 -d > debug.keystore
           keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
