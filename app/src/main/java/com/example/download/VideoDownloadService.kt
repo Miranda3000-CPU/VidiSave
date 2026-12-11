@@ -166,18 +166,28 @@ class VideoDownloadService : Service() {
                     com.example.data.SocialPlatform.INSTAGRAM -> "https://www.instagram.com/"
                     com.example.data.SocialPlatform.DIRECT -> item.sourceUrl
                 }
+                val downloadUserAgent = if (extraction.platform == com.example.data.SocialPlatform.INSTAGRAM) {
+                    SocialVideoExtractor.MOBILE_UA
+                } else {
+                    SocialVideoExtractor.DESKTOP_UA
+                }
                 val request = Request.Builder()
                     .url(streamUrl)
-                    .header("User-Agent", SocialVideoExtractor.DESKTOP_UA)
+                    .header("User-Agent", downloadUserAgent)
                     .header("Referer", referer)
-                    .header("Accept", "*/*")
+                    .header("Accept", "video/mp4,video/*;q=0.9,*/*;q=0.8")
+                    .header("Accept-Encoding", "identity")
                     .build()
 
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw ExtractionException("Servidor retornou erro HTTP ${response.code}.")
+                        throw ExtractionException("O servidor de mídia recusou o download (HTTP ${response.code}). Gere o link novamente e tente outra vez.")
                     }
                     val body = response.body ?: throw ExtractionException("Resposta de vídeo vazia.")
+                    val contentType = response.header("Content-Type").orEmpty().lowercase()
+                    if (contentType.contains("text/html") || contentType.contains("application/json")) {
+                        throw ExtractionException("O Instagram retornou uma página em vez do vídeo. O link pode ter expirado ou exigir acesso público.")
+                    }
                     val totalBytes = body.contentLength().coerceAtLeast(0L)
                     val input = body.byteStream()
 
@@ -237,6 +247,10 @@ class VideoDownloadService : Service() {
                     }
 
                     val finalSize = targetFile.length()
+                    if (finalSize <= 0L) {
+                        targetFile.delete()
+                        throw ExtractionException("O arquivo recebido está vazio. Tente extrair o vídeo novamente.")
+                    }
                     val metadata = MediaStorageHelper.extractMetadataAndThumbnail(
                         context = applicationContext,
                         videoFile = targetFile,
