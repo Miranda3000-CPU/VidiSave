@@ -354,7 +354,8 @@ class SocialVideoExtractor(
 
         val shortcode = extractInstagramShortcode(resolvedUrl)
         if (shortcode != null) {
-            val embedUrl = "https://www.instagram.com/p/$shortcode/embed/captioned/"
+            val mediaPath = extractInstagramMediaPath(resolvedUrl)
+            val embedUrl = "https://www.instagram.com/$mediaPath/$shortcode/embed/captioned/"
             val embedHtml = fetchHtml(embedUrl, DESKTOP_UA)
             if (!embedHtml.isNullOrBlank()) {
                 val parsed = parseInstagramPayloadStatic(embedHtml)
@@ -366,7 +367,8 @@ class SocialVideoExtractor(
         }
 
         if (hdUrl.isNullOrBlank() && shortcode != null) {
-            val apiUrl = "https://www.instagram.com/p/$shortcode/?__a=1&__d=dis"
+            val mediaPath = extractInstagramMediaPath(resolvedUrl)
+            val apiUrl = "https://www.instagram.com/$mediaPath/$shortcode/?__a=1&__d=dis"
             val jsonBody = fetchHtml(
                 apiUrl,
                 MOBILE_UA,
@@ -623,6 +625,11 @@ class SocialVideoExtractor(
 
     private fun normalizeInstagramUrl(url: String): String {
         return url.substringBefore('?').trimEnd('/') + "/"
+    }
+
+    private fun extractInstagramMediaPath(url: String): String {
+        val matcher = Pattern.compile("""/(p|reel|reels|tv)/[A-Za-z0-9_-]+""", Pattern.CASE_INSENSITIVE).matcher(url)
+        return if (matcher.find()) matcher.group(1).lowercase() else "p"
     }
 
     private fun extractInstagramShortcode(url: String): String? {
